@@ -1,0 +1,29 @@
+[
+  {
+    "request": "Naru detail",
+    "status": 200,
+    "body": {
+      "response": {
+        "detail": [
+          {"book": {"isbn13": "9780000000019", "bookname": "달빛 기록소", "description": "달빛 기록소에서 실종된 증언을 모아 사건을 추적한다."}},
+          {"book": {"isbn13": "9780000000026", "bookname": "조용한 식탁", "description": "비건 요리와 제철 채소를 소개하는 요리책이다."}},
+          {"book": {"isbn13": "9780000000040", "bookname": "참고 자료 제목", "description": "빙하 연구를 소개한다."}},
+          {"book": {"isbn13": "9780000000033", "bookname": "자료 없는 책", "description": ""}}
+        ]
+      }
+    }
+  },
+  {
+    "request": "NL ISBN bibliographic",
+    "status": 200,
+    "capturedAt": "2026-12-11T02:00:00Z",
+    "body": {
+      "docs": [
+        {"EA_ISBN": "9780000000019", "BOOK_TB_CNT": "1. 오래된 기록\n2. 숨겨진 증언"},
+        {"EA_ISBN": "9780000000026", "TITLE": "조용한 식탁", "AUTHOR": "김식탁"},
+        {"EA_ISBN": "9780000000040", "TITLE": "빙하 지질학", "BOOK_INTRODUCTION": "극지 빙상과 빙하 지질학을 다룬다.", "BOOK_TB_CNT": "빙상 구조"},
+        {"EA_ISBN": "9780000000057", "TITLE": "해저 화산", "BOOK_TB_CNT": "심해 화산 활동"}
+      ]
+    }
+  }
+]

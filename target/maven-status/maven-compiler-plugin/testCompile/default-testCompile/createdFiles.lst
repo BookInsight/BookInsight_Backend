@@ -1,0 +1,4 @@
+kr\bookscope\auth\AuthHttpTest.class
+kr\bookscope\auth\AuthHttpTest$ComparisonMock.class
+kr\bookscope\search\ChromaSearchTest.class
+kr\bookscope\auth\AuthHttpTest$Browser.class
