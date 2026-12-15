@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.bookinsight.analyses.RecommendationMapper">
+    <select id="lockNext" resultType="com.bookinsight.analyses.RecommendationMapper$Job">
+        SELECT id, input_payload, attempt_count FROM analysis_job
+        WHERE expires_at &gt; #{now}
+          AND (status = 'queued' OR (status = 'running' AND lease_until &lt;= #{now}))
+        ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
+    </select>
+
+    <update id="start">
+        UPDATE analysis_job SET status = 'running', attempt_count = attempt_count + 1,
+            started_at = COALESCE(started_at, #{now}), lease_until = #{lease}
+        WHERE id = #{id}
+    </update>
+
+    <update id="renew">
+        UPDATE analysis_job SET lease_until = #{lease}
+        WHERE id = #{id} AND status = 'running' AND attempt_count = #{attempt}
+          AND lease_until &gt; #{now} AND expires_at &gt; #{now}
+    </update>
+
+    <update id="finish">
+        UPDATE analysis_job SET status = #{status}, candidate_search_json = #{search}, error_json = #{error},
+            finished_at = #{now}, lease_until = NULL
+        WHERE id = #{id} AND status = 'running' AND attempt_count = #{attempt}
+          AND lease_until &gt; #{now} AND expires_at &gt; #{now}
+    </update>
+
+    <update id="failAbandoned">
+        UPDATE analysis_job SET status = 'failed', error_json = #{error}, finished_at = #{now}, lease_until = NULL
+        WHERE id = #{id}
+    </update>
+
+    <insert id="insertMatches">
+        INSERT INTO analysis_book (analysis_id, book_id, candidate_rank, similarity) VALUES
+        <foreach collection="matches" item="match" separator=",">
+            (#{id}, #{match.bookId}, #{match.rank}, #{match.similarity})
+        </foreach>
+    </insert>
+
+    <select id="readVectors" resultType="com.bookinsight.analyses.RecommendationMapper$VectorRow">
+        SELECT e.book_id, b.publication_year, e.embedding_json
+        FROM book_embedding e JOIN book b ON b.id = e.book_id WHERE e.model = #{model}
+    </select>
+
+    <select id="findCandidates" resultType="com.bookinsight.analyses.RecommendationMapper$CandidateRow">
+        SELECT b.isbn13, b.title, b.publisher, b.subject, b.publication_year,
+               a.candidate_rank, a.similarity, a.recommendation_reason,
+               (SELECT GROUP_CONCAT(DISTINCT CASE WHEN s.source = 'DATA4LIBRARY_COVER' THEN 'DATA4LIBRARY' ELSE s.source END)
+                FROM book_source_record s WHERE s.book_id = b.id) AS source_codes,
+               (SELECT JSON_UNQUOTE(JSON_EXTRACT(s.fields_json, '$.coverUrl'))
+                FROM book_source_record s
+                WHERE s.book_id = b.id AND s.source IN ('DATA4LIBRARY', 'DATA4LIBRARY_COVER')
+                  AND JSON_TYPE(JSON_EXTRACT(s.fields_json, '$.coverUrl')) = 'STRING'
+                ORDER BY s.collected_at DESC, s.id DESC LIMIT 1) AS cover_url
+        FROM analysis_book a JOIN book b ON b.id = a.book_id
+        WHERE a.analysis_id = #{id} ORDER BY a.candidate_rank
+    </select>
+</mapper>

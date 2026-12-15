@@ -23,7 +23,6 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.net.URI;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 
@@ -43,8 +42,21 @@ class AnalysisIntakeController {
     }
 
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-    record Status(String analysisId, String status, Instant expiresAt, Object candidates, List<String> selectedIsbns,
-                  Object scope, Map<String, Result> results, Result report, ErrorDetail error) {
+    record Status(String analysisId, String status, Instant expiresAt, Candidates candidates, List<String> selectedIsbns,
+                  Object scope, Map<String, Result> results, Result report, JsonNode error) {
+    }
+
+    record Candidates(RecommendationSearch search, List<Candidate> books) {
+    }
+
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    record Candidate(String isbn13, String title, String publisher, String subject, Integer publicationYear,
+                     List<String> sources, int candidateRank, double similarity, String recommendationReason, String coverUrl) {
+        static Candidate from(RecommendationMapper.CandidateRow row) {
+            List<String> sources = row.sourceCodes() == null ? List.of() : List.of(row.sourceCodes().split(","));
+            return new Candidate(row.isbn13(), row.title(), row.publisher(), row.subject(), row.publicationYear(),
+                    sources, row.candidateRank(), row.similarity(), row.recommendationReason(), row.coverUrl());
+        }
     }
 
     record Result(String status, Object data, List<Object> issues) {
@@ -74,14 +86,17 @@ class AnalysisIntakeController {
 
     @GetMapping({"/{id}", "/{id}/"})
     ResponseEntity<?> status(@PathVariable String id,
-                             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
+                             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization)
+            throws JsonProcessingException {
         var job = intake.find(id, authorization);
         if (job == null) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).cacheControl(CacheControl.noStore())
                     .body(new ErrorResponse(new ErrorDetail("analysis_not_found", "조회할 수 있는 분석 작업이 없습니다.", null)));
         }
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new Status(id, job.status(),
-                job.expiresAt().toInstant(ZoneOffset.UTC), null, List.of(), null, RESULTS, PENDING, null));
+        Candidates candidates = job.search() == null ? null : new Candidates(job.search(),
+                job.candidates().stream().map(Candidate::from).toList());
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new Status(job.id(), job.status(),
+                job.expiresAt(), candidates, List.of(), null, RESULTS, PENDING, job.error()));
     }
 
     @ExceptionHandler({HttpMessageNotReadableException.class, HttpMediaTypeNotSupportedException.class})
