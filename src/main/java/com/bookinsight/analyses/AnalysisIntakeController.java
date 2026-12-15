@@ -55,7 +55,7 @@ class AnalysisIntakeController {
         static Candidate from(RecommendationMapper.CandidateRow row) {
             List<String> sources = row.sourceCodes() == null ? List.of() : List.of(row.sourceCodes().split(","));
             return new Candidate(row.isbn13(), row.title(), row.publisher(), row.subject(), row.publicationYear(),
-                    sources, row.candidateRank(), row.similarity(), row.recommendationReason(), null);
+                    sources, row.candidateRank(), row.similarity(), row.recommendationReason(), row.coverUrl());
         }
     }
 

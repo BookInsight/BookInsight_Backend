@@ -10,6 +10,19 @@
         ORDER BY b.id LIMIT #{limit}
     </select>
 
+    <select id="findIsbnsMissingCovers" resultType="string">
+        SELECT b.isbn13 FROM book b WHERE b.id IN
+        <foreach collection="bookIds" item="bookId" open="(" separator="," close=")">
+            #{bookId}
+        </foreach>
+        AND NOT EXISTS (
+            SELECT 1 FROM book_source_record s
+            WHERE s.book_id = b.id AND s.source IN ('DATA4LIBRARY', 'DATA4LIBRARY_COVER')
+              AND (JSON_TYPE(JSON_EXTRACT(s.fields_json, '$.coverUrl')) = 'STRING'
+                   OR (s.source = 'DATA4LIBRARY_COVER' AND s.collected_at &gt;= #{since}))
+        )
+    </select>
+
     <select id="lockBook" resultType="long">
         SELECT id FROM book WHERE isbn13 = #{isbn13} FOR UPDATE
     </select>

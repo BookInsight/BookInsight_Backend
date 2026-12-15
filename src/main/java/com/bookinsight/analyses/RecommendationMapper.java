@@ -19,7 +19,7 @@ interface RecommendationMapper {
     }
 
     record CandidateRow(String isbn13, String title, String publisher, String subject, Integer publicationYear,
-                        int candidateRank, double similarity, String recommendationReason, String sourceCodes) {
+                        int candidateRank, double similarity, String recommendationReason, String sourceCodes, String coverUrl) {
     }
 
     Job lockNext(LocalDateTime now);

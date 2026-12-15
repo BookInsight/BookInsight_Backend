@@ -16,6 +16,8 @@ interface CatalogDataMapper {
     List<String> findIsbnsToEnrich(@Param("source") String source, @Param("since") LocalDateTime since,
                                    @Param("limit") int limit);
 
+    List<String> findIsbnsMissingCovers(@Param("bookIds") List<Long> bookIds, @Param("since") LocalDateTime since);
+
     Long lockBook(String isbn13);
 
     LocalDateTime latestSource(@Param("id") long id, @Param("source") String source);

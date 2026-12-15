@@ -1,5 +1,6 @@
 package com.bookinsight.analyses;
 
+import com.bookinsight.catalog.CandidateCoverEnrichment;
 import com.bookinsight.catalog.GmsEmbeddingClient;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -8,6 +9,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
+import org.springframework.dao.DataAccessException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -23,13 +25,15 @@ class RecommendationWorker {
 
     private final RecommendationJobStore jobs;
     private final RecommendationCatalog catalogue;
+    private final CandidateCoverEnrichment covers;
     private final GmsEmbeddingClient embeddings;
     private final ObjectMapper json;
     private final String key;
     private final double minimum;
     private final int limit;
 
-    RecommendationWorker(RecommendationJobStore jobs, RecommendationCatalog catalogue, GmsEmbeddingClient embeddings,
+    RecommendationWorker(RecommendationJobStore jobs, RecommendationCatalog catalogue, CandidateCoverEnrichment covers,
+                         GmsEmbeddingClient embeddings,
                          ObjectMapper json, @Value("${GMS_API_KEY:}") String key,
                          @Value("${bookscope.recommendation.minimum-similarity}") double minimum,
                          @Value("${bookscope.recommendation.max-candidates}") int limit) {
@@ -41,6 +45,7 @@ class RecommendationWorker {
         }
         this.jobs = jobs;
         this.catalogue = catalogue;
+        this.covers = covers;
         this.embeddings = embeddings;
         this.json = json;
         this.key = key;
@@ -75,6 +80,14 @@ class RecommendationWorker {
             return;
         }
         var matches = catalogue.rank(catalog, query, minimum, limit);
+        try {
+            covers.fillMissing(matches.stream().map(RecommendationMapper.Match::bookId).toList());
+        } catch (DataAccessException e) {
+            LOG.warn("Could not store candidate covers for analysis {}", claim.id());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return;
+        }
         var search = new RecommendationSearch(GmsEmbeddingClient.MODEL, "cosine", minimum, limit,
                 catalog.vectors().size(), catalog.publicationYearFrom(), catalog.publicationYearTo());
         jobs.complete(claim, search, matches);

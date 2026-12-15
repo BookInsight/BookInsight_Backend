@@ -9,6 +9,7 @@ import org.springframework.stereotype.Component;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
@@ -38,8 +39,13 @@ class CatalogEnrichCommand implements ApplicationRunner {
         if (limit < 1 || refreshDays < 0 || concurrency < 1 || concurrency > 8 || key.isBlank()) {
             throw new IllegalArgumentException("Set DATA4LIBRARY_API_KEY and valid catalog batch options");
         }
-        List<String> isbns = data.findIsbnsToEnrich(NaruClient.SOURCE,
-                LocalDateTime.now(ZoneOffset.UTC).minusDays(refreshDays), limit);
+        var requestedIsbns = env.getProperty("catalog.isbns", "");
+        List<String> isbns = requestedIsbns.isBlank()
+                ? data.findIsbnsToEnrich(NaruClient.SOURCE, LocalDateTime.now(ZoneOffset.UTC).minusDays(refreshDays), limit)
+                : Arrays.stream(requestedIsbns.split(",", -1)).map(String::strip).map(Isbn::singleEdition).distinct().toList();
+        if (isbns.stream().anyMatch(isbn -> isbn == null) || isbns.size() > limit) {
+            throw new IllegalArgumentException("Provide valid ISBNs within the catalog batch limit");
+        }
         int completed = 0;
         int failed = 0;
         try (var pool = Executors.newFixedThreadPool(concurrency)) {
