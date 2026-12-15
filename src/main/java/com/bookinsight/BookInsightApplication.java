@@ -2,12 +2,16 @@ package com.bookinsight;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.web.context.WebServerApplicationContext;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 @SpringBootApplication
+@EnableScheduling
 public class BookInsightApplication {
     public static void main(String[] args) {
-        try (var context = SpringApplication.run(BookInsightApplication.class, args)) {
-            // The catalog commands finish during startup and then release their resources.
+        var context = SpringApplication.run(BookInsightApplication.class, args);
+        if (!(context instanceof WebServerApplicationContext)) {
+            context.close();
         }
     }
 }
