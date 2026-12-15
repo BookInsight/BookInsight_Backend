@@ -14,9 +14,9 @@ import java.util.List;
 import java.util.Map;
 
 @Component
-class GmsEmbeddingClient {
-    static final String MODEL = "text-embedding-3-small";
-    static final int DIMENSIONS = 1536;
+public class GmsEmbeddingClient {
+    public static final String MODEL = "text-embedding-3-small";
+    public static final int DIMENSIONS = 1536;
     private static final URI URL = URI.create("https://gms.ssafy.io/gmsapi/api.openai.com/v1/embeddings");
 
     record Batch(List<JsonNode> vectors, JsonNode usage) {
@@ -27,6 +27,10 @@ class GmsEmbeddingClient {
 
     GmsEmbeddingClient(ObjectMapper json) {
         this.json = json;
+    }
+
+    public JsonNode embedOne(String key, String text) throws IOException, InterruptedException {
+        return embed(key, List.of(text)).vectors().getFirst();
     }
 
     Batch embed(String key, List<String> text) throws IOException, InterruptedException {
