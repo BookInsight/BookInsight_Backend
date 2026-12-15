@@ -53,14 +53,3 @@ support/           토큰과 임베딩 변경 감지에 사용하는 SHA-256 계
 ```
 
 MyBatis SQL은 `src/main/resources/mapper`의 `analyses`, `catalog`에 있다. Flyway 마이그레이션은 `src/main/resources/db/migration`에 있다. MySQL 접속 정보와 외부 API 키는 환경 변수로 관리한다.
-
-## 카탈로그에 표지 저장하기
-
-카탈로그를 적재한 뒤 MySQL 설정과 `DATA4LIBRARY_API_KEY`를 환경 변수에 지정하고, 백엔드 저장소 루트에서 기존 보강 명령을 실행한다.
-
-```sh
-mvn package
-java -jar target/book-insight-backend-0.1.0-SNAPSHOT.jar --spring.profiles.active=catalog-enrich --catalog.limit=1500
-```
-
-책소개, 대출 지표, 표지 URL을 저장하고 표지 조회 기록이 없는 기존 도서도 보강한다. 추천 API는 DB에 저장된 표지 URL을 반환한다.
