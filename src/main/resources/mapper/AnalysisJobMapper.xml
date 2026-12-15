@@ -7,7 +7,7 @@
     </insert>
 
     <select id="findActive" resultType="com.bookinsight.analyses.AnalysisJobMapper$Status">
-        SELECT status, expires_at, access_token_digest
+        SELECT status, expires_at, access_token_digest, candidate_search_json, error_json
         FROM analysis_job WHERE id = #{id} AND expires_at &gt; #{now}
     </select>
 
