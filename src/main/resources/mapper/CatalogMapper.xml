@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.bookinsight.catalog.CatalogMapper">
+    <insert id="ensureBook">
+        INSERT INTO book (isbn13, title, authors, publisher, publication_year, subject)
+        VALUES (#{isbn13}, #{title}, #{authors}, #{publisher}, #{publicationYear}, #{subject})
+        ON DUPLICATE KEY UPDATE isbn13 = book.isbn13
+    </insert>
+
+    <update id="updateBibliography">
+        UPDATE book
+        SET title = #{book.title},
+            authors = COALESCE(#{book.authors}, authors),
+            publisher = COALESCE(#{book.publisher}, publisher),
+            publication_year = CASE WHEN publication_month IS NULL THEN #{book.publicationYear}
+                                    ELSE publication_year END,
+            subject = COALESCE(subject, #{book.subject})
+        WHERE isbn13 = #{book.isbn13}
+          AND NOT EXISTS (
+              SELECT 1 FROM book_source_record
+              WHERE book_id = book.id AND source = #{source} AND collected_at > #{collectedAt}
+          )
+    </update>
+
+    <insert id="upsertSource">
+        INSERT INTO book_source_record (book_id, source, source_record_key, fields_json, collected_at)
+        SELECT id, #{source}, #{sourceKey}, #{fieldsJson}, #{collectedAt} FROM book WHERE isbn13 = #{isbn13}
+        ON DUPLICATE KEY UPDATE
+            fields_json = CASE WHEN collected_at &lt;= #{collectedAt} THEN #{fieldsJson} ELSE fields_json END,
+            collected_at = GREATEST(collected_at, #{collectedAt})
+    </insert>
+
+    <select id="countBooks" resultType="long">
+        SELECT COUNT(*) FROM book
+    </select>
+</mapper>

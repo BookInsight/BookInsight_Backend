@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.bookinsight.catalog.CatalogDataMapper">
+    <select id="findIsbnsToEnrich" resultType="string">
+        SELECT b.isbn13 FROM book b
+        WHERE NOT EXISTS (
+            SELECT 1 FROM book_source_record s
+            WHERE s.book_id = b.id AND s.source = #{source} AND s.collected_at >= #{since}
+        )
+        ORDER BY b.id LIMIT #{limit}
+    </select>
+
+    <select id="lockBook" resultType="long">
+        SELECT id FROM book WHERE isbn13 = #{isbn13} FOR UPDATE
+    </select>
+
+    <select id="latestSource" resultType="java.time.LocalDateTime">
+        SELECT MAX(collected_at) FROM book_source_record WHERE book_id = #{id} AND source = #{source}
+    </select>
+
+    <update id="updateContent">
+        UPDATE book SET description = COALESCE(#{description}, description),
+                        keywords_json = COALESCE(#{keywords}, keywords_json)
+        WHERE id = #{id}
+    </update>
+
+    <insert id="saveLoan">
+        INSERT INTO monthly_loan_stat (book_id, source, loan_month, loan_count, collected_at)
+        VALUES (#{id}, #{source}, #{month}, #{count}, #{observedAt})
+        ON DUPLICATE KEY UPDATE
+            loan_count = CASE WHEN collected_at &lt;= #{observedAt} THEN #{count} ELSE loan_count END,
+            collected_at = GREATEST(collected_at, #{observedAt})
+    </insert>
+
+    <select id="findBookTexts" resultType="com.bookinsight.catalog.CatalogDataMapper$BookText">
+        SELECT b.id, b.isbn13, b.title, b.subject, b.description, e.content_hash
+        FROM book b LEFT JOIN book_embedding e ON b.id = e.book_id AND e.model = #{model}
+        ORDER BY b.id
+    </select>
+
+    <select id="lockBookText" resultType="com.bookinsight.catalog.CatalogDataMapper$BookText">
+        SELECT id, isbn13, title, subject, description, NULL AS content_hash FROM book WHERE id = #{id} FOR UPDATE
+    </select>
+
+    <insert id="saveEmbedding">
+        INSERT INTO book_embedding (book_id, model, content_hash, embedding_json, updated_at)
+        VALUES (#{id}, #{model}, #{hash}, #{embedding}, #{updatedAt})
+        ON DUPLICATE KEY UPDATE content_hash = #{hash}, embedding_json = #{embedding}, updated_at = #{updatedAt}
+    </insert>
+
+    <insert id="savePrice">
+        INSERT INTO book_price (book_id, source, source_url, currency, amount, observed_at)
+        VALUES (#{id}, #{source}, #{url}, 'KRW', #{amount}, #{observedAt})
+        ON DUPLICATE KEY UPDATE source_url = #{url}, amount = #{amount}
+    </insert>
+</mapper>

@@ -1,0 +1,19 @@
+spring:
+  main:
+    web-application-type: none
+  datasource:
+    url: ${BOOKSCOPE_DB_URL:jdbc:mysql://localhost:3306/bookinsight?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true}
+    username: ${BOOKSCOPE_DB_USER:bookinsight}
+    password: ${BOOKSCOPE_DB_PASSWORD:}
+
+mybatis:
+  mapper-locations: classpath:mapper/*.xml
+
+---
+spring:
+  config:
+    activate:
+      on-profile: catalog-collect
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration
