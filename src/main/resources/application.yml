@@ -19,7 +19,7 @@ bookscope:
     max-candidates: ${BOOKSCOPE_RECOMMENDATION_MAX_CANDIDATES:12}
 
 mybatis:
-  mapper-locations: classpath:mapper/*.xml
+  mapper-locations: classpath:mapper/*/*.xml
 
 ---
 spring:

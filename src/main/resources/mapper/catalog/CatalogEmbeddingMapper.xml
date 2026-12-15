@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.bookinsight.catalog.persistence.CatalogEmbeddingMapper">
+    <select id="findBookTexts" resultType="com.bookinsight.catalog.persistence.CatalogEmbeddingMapper$BookText">
+        SELECT b.id, b.isbn13, b.title, b.subject, b.description, e.content_hash
+        FROM book b LEFT JOIN book_embedding e ON b.id = e.book_id AND e.model = #{model}
+        ORDER BY b.id
+    </select>
+
+    <select id="lockBookText" resultType="com.bookinsight.catalog.persistence.CatalogEmbeddingMapper$BookText">
+        SELECT id, isbn13, title, subject, description, NULL AS content_hash FROM book WHERE id = #{id} FOR UPDATE
+    </select>
+
+    <insert id="saveEmbedding">
+        INSERT INTO book_embedding (book_id, model, content_hash, embedding_json, updated_at)
+        VALUES (#{id}, #{model}, #{hash}, #{embedding}, #{updatedAt})
+        ON DUPLICATE KEY UPDATE content_hash = #{hash}, embedding_json = #{embedding}, updated_at = #{updatedAt}
+    </insert>
+</mapper>

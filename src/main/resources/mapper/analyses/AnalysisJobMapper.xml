@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.bookinsight.analyses.intake.AnalysisJobMapper">
+    <insert id="insertQueued">
+        INSERT INTO analysis_job (id, access_token_digest, input_payload, status, created_at, expires_at)
+        VALUES (#{id}, #{tokenDigest}, #{payload}, 'queued', #{now}, #{expiresAt})
+    </insert>
+
+    <select id="findActive" resultType="com.bookinsight.analyses.intake.AnalysisJobMapper$Status">
+        SELECT status, expires_at, access_token_digest, candidate_search_json, error_json
+        FROM analysis_job WHERE id = #{id} AND expires_at &gt; #{now}
+    </select>
+
+    <select id="findCandidates" resultType="com.bookinsight.analyses.intake.AnalysisJobMapper$CandidateRow">
+        SELECT b.isbn13, b.title, b.publisher, b.subject, b.publication_year,
+               a.candidate_rank, a.similarity, a.recommendation_reason,
+               (SELECT GROUP_CONCAT(DISTINCT CASE WHEN s.source = 'DATA4LIBRARY_COVER' THEN 'DATA4LIBRARY' ELSE s.source END)
+                FROM book_source_record s WHERE s.book_id = b.id) AS source_codes,
+               (SELECT JSON_UNQUOTE(JSON_EXTRACT(s.fields_json, '$.coverUrl'))
+                FROM book_source_record s
+                WHERE s.book_id = b.id AND s.source IN ('DATA4LIBRARY', 'DATA4LIBRARY_COVER')
+                  AND JSON_TYPE(JSON_EXTRACT(s.fields_json, '$.coverUrl')) = 'STRING'
+                ORDER BY s.collected_at DESC, s.id DESC LIMIT 1) AS cover_url
+        FROM analysis_book a JOIN book b ON b.id = a.book_id
+        WHERE a.analysis_id = #{id} ORDER BY a.candidate_rank
+    </select>
+
+    <delete id="deleteExpired">
+        DELETE FROM analysis_job WHERE expires_at &lt;= #{now}
+    </delete>
+</mapper>
