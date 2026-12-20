@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.bookinsight.catalog.persistence.CatalogMaintenanceMapper">
+    <update id="acquire">
+        UPDATE catalog_maintenance_lease SET lease_token = #{token}, lease_until = #{until}
+        WHERE id = 1 AND (lease_until IS NULL OR lease_until &lt;= #{now})
+    </update>
+
+    <update id="renew">
+        UPDATE catalog_maintenance_lease SET lease_until = #{until}
+        WHERE id = 1 AND lease_token = #{token} AND lease_until &gt; #{now}
+    </update>
+
+    <update id="release">
+        UPDATE catalog_maintenance_lease SET lease_token = NULL, lease_until = NULL
+        WHERE id = 1 AND lease_token = #{token}
+    </update>
+
+    <select id="due" resultType="com.bookinsight.catalog.persistence.CatalogMaintenanceMapper$Book">
+        SELECT ranked.id, ranked.isbn13
+        FROM (
+            SELECT b.id, b.isbn13,
+                   ROW_NUMBER() OVER (PARTITION BY t.topic, b.publication_year
+                                      ORDER BY r.next_attempt_at, b.id) AS cohort_rank
+            FROM book_market_topic t JOIN book b ON t.book_id = b.id
+            LEFT JOIN catalog_refresh_state r ON r.book_id = b.id AND r.source = #{source}
+            WHERE (r.next_attempt_at IS NULL OR r.next_attempt_at &lt;= #{now})
+            <if test="missingTocOnly">AND (b.toc_text IS NULL OR TRIM(b.toc_text) = '')</if>
+        ) ranked
+        GROUP BY ranked.id, ranked.isbn13
+        ORDER BY MIN(ranked.cohort_rank), ranked.id
+        LIMIT #{limit}
+    </select>
+
+    <insert id="record">
+        INSERT INTO catalog_refresh_state (book_id, source, last_attempt_at, next_attempt_at, outcome)
+        SELECT #{id}, #{source}, #{now}, #{next}, #{outcome}
+        FROM catalog_maintenance_lease
+        WHERE id = 1 AND lease_token = #{token} AND lease_until &gt; #{now}
+        ON DUPLICATE KEY UPDATE last_attempt_at = #{now}, next_attempt_at = #{next}, outcome = #{outcome}
+    </insert>
+</mapper>

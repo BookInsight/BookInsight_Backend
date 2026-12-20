@@ -3,7 +3,6 @@ package com.bookinsight.catalog.embedding;
 import com.bookinsight.catalog.persistence.CatalogEmbeddingMapper;
 import com.bookinsight.support.Sha256;
 import com.fasterxml.jackson.databind.JsonNode;
-import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -13,7 +12,6 @@ import java.time.ZoneOffset;
 import java.util.HexFormat;
 
 @Service
-@Profile("catalog-embed")
 class CatalogEmbedding {
     private final CatalogEmbeddingMapper data;
 

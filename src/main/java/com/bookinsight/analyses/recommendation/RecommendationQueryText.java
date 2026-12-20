@@ -12,20 +12,25 @@ final class RecommendationQueryText {
     }
 
     static String from(JsonNode payload) {
+        if (isPlan(payload)) {
+            return fitEmbeddingRequest(section("도서 내용 요약", payload.path("summary"), 1800)
+                    + section("출판 목적", payload.path("purpose"), 400));
+        }
         String bookDetails = section("제목", payload.path("title"), 250)
                 + section("분류", payload.path("category"), 150)
                 + section("독자", payload.path("target"), 350)
                 + section("출판 목적", payload.path("purpose"), 400);
-        String content = "manuscript".equals(payload.path("input_mode").asText())
-                ? manuscriptContent(payload)
-                : planContent(payload);
-        return fitEmbeddingRequest(bookDetails + content);
+        return fitEmbeddingRequest(bookDetails + manuscriptContent(payload));
     }
 
-    private static String planContent(JsonNode payload) {
-        return section("도서 내용 요약", payload.path("summary"), 1800)
-                + section("예상 목차", payload.path("toc"), 650)
-                + section("기획 차별점", payload.path("difference"), 450);
+    static boolean isPlan(JsonNode payload) {
+        return "plan".equals(payload.path("input_mode").asText());
+    }
+
+    static RecommendationKeywords.Query keywords(JsonNode payload) {
+        String title = clip(payload.path("title").asText(""), 250);
+        String summary = clip(payload.path("summary").asText(""), 1800);
+        return RecommendationKeywords.query(title, summary);
     }
 
     private static String manuscriptContent(JsonNode payload) {

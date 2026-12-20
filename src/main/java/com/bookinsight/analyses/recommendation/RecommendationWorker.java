@@ -7,14 +7,16 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.context.annotation.Profile;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Import;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
 
 @Component
-@Profile("recommendation-worker")
+@ConditionalOnProperty(prefix = "bookscope.recommendation", name = "enabled", havingValue = "true")
+@Import({RecommendationJobStore.class, RecommendationCatalog.class})
 class RecommendationWorker {
     private static final Logger LOG = LoggerFactory.getLogger(RecommendationWorker.class);
     private final RecommendationJobStore jobs;
@@ -42,6 +44,7 @@ class RecommendationWorker {
         this.key = key;
         this.minimumSimilarity = minimumSimilarity;
         this.maxCandidates = maxCandidates;
+        LOG.info("Recommendation worker enabled");
     }
 
     @Scheduled(fixedDelayString = "${bookscope.recommendation.poll-interval}")
@@ -58,7 +61,9 @@ class RecommendationWorker {
         if (!jobs.renew(claim)) {
             return;
         }
-        String queryText = RecommendationQueryText.from(json.readTree(claim.inputPayload()));
+        JsonNode payload = json.readTree(claim.inputPayload());
+        String queryText = RecommendationQueryText.from(payload);
+        boolean plan = RecommendationQueryText.isPlan(payload);
         JsonNode queryEmbedding;
         try {
             queryEmbedding = embeddings.embedOne(key, queryText);
@@ -70,9 +75,10 @@ class RecommendationWorker {
             Thread.currentThread().interrupt();
             return;
         }
-        var matches = catalog.rank(books, queryEmbedding, minimumSimilarity, maxCandidates);
+        var matches = catalog.rank(books, queryEmbedding, plan ? RecommendationQueryText.keywords(payload) : null,
+                minimumSimilarity, maxCandidates);
         var search = new RecommendationSearch(GmsEmbeddingClient.MODEL, "cosine", minimumSimilarity, maxCandidates,
-                books.vectors().size(), books.publicationYearFrom(), books.publicationYearTo());
+                books.vectors().size(), books.publicationYearFrom(), books.publicationYearTo(), plan);
         jobs.complete(claim, search, matches);
     }
 }

@@ -24,10 +24,29 @@
         SELECT MAX(collected_at) FROM book_source_record WHERE book_id = #{id} AND source = #{source}
     </select>
 
+    <select id="kakaoDetail" resultType="com.bookinsight.catalog.persistence.CatalogMetadataMapper$KakaoDetail">
+        SELECT CASE WHEN JSON_TYPE(JSON_EXTRACT(fields_json, '$.detailUrl')) = 'STRING'
+                    THEN JSON_UNQUOTE(JSON_EXTRACT(fields_json, '$.detailUrl')) END AS url, collected_at
+        FROM book_source_record
+        WHERE book_id = #{id} AND source = 'KAKAO_BOOK'
+          AND JSON_CONTAINS_PATH(fields_json, 'one', '$.detailUrl')
+        ORDER BY collected_at DESC, id DESC LIMIT 1
+    </select>
+
     <update id="updateContent">
         UPDATE book SET description = COALESCE(#{description}, description),
                         keywords_json = COALESCE(#{keywords}, keywords_json)
         WHERE id = #{id}
+    </update>
+
+    <update id="fillDescription">
+        UPDATE book SET description = #{description}
+        WHERE id = #{id} AND (description IS NULL OR TRIM(description) = '')
+    </update>
+
+    <update id="fillToc">
+        UPDATE book SET toc_text = #{toc}
+        WHERE id = #{id} AND (toc_text IS NULL OR TRIM(toc_text) = '')
     </update>
 
     <insert id="saveLoan">
