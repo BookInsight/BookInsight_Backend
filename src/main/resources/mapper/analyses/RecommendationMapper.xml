@@ -33,14 +33,14 @@
     </update>
 
     <insert id="insertMatches">
-        INSERT INTO analysis_book (analysis_id, book_id, candidate_rank, similarity) VALUES
+        INSERT INTO analysis_book (analysis_id, book_id, candidate_rank, similarity, recommendation_reason) VALUES
         <foreach collection="matches" item="match" separator=",">
-            (#{id}, #{match.bookId}, #{match.rank}, #{match.similarity})
+            (#{id}, #{match.bookId}, #{match.rank}, #{match.similarity}, #{match.reason})
         </foreach>
     </insert>
 
     <select id="readVectors" resultType="com.bookinsight.analyses.recommendation.RecommendationMapper$VectorRow">
-        SELECT e.book_id, b.publication_year, e.embedding_json
+        SELECT e.book_id, b.publication_year, e.embedding_json, b.title, b.subject, b.keywords_json
         FROM book_embedding e JOIN book b ON b.id = e.book_id WHERE e.model = #{model}
     </select>
 </mapper>

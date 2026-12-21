@@ -4,8 +4,6 @@ import com.bookinsight.catalog.embedding.GmsEmbeddingClient;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.springframework.context.annotation.Profile;
-import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -14,18 +12,17 @@ import java.util.Comparator;
 import java.util.IntSummaryStatistics;
 import java.util.List;
 
-@Component
-@Profile("recommendation-worker")
 class RecommendationCatalog {
     private static final Duration REFRESH_INTERVAL = Duration.ofMinutes(5);
 
-    record Vector(long bookId, double[] unitVector) {
+    record Vector(long bookId, double[] unitVector, RecommendationKeywords.Book keywords) {
     }
 
     record Snapshot(List<Vector> vectors, Integer publicationYearFrom, Integer publicationYearTo) {
     }
 
-    private record Score(long bookId, double similarity) {
+    private record Score(Vector book, double similarity, double orderScore, RecommendationKeywords.Match keywords,
+                         boolean admittedByKeywords) {
     }
 
     private final RecommendationMapper mapper;
@@ -59,7 +56,8 @@ class RecommendationCatalog {
             if (unitVector == null) {
                 return;
             }
-            vectors.add(new Vector(row.bookId(), unitVector));
+            vectors.add(new Vector(row.bookId(), unitVector, RecommendationKeywords.book(row.title(), row.subject(),
+                    readKeywords(row.keywordsJson()))));
             if (row.publicationYear() != null) {
                 years.accept(row.publicationYear());
             }
@@ -78,22 +76,49 @@ class RecommendationCatalog {
         }
     }
 
-    List<RecommendationMapper.Match> rank(Snapshot catalog, JsonNode queryEmbedding, double minimumSimilarity, int maxCandidates) {
+    private JsonNode readKeywords(String keywordsJson) {
+        if (keywordsJson == null) {
+            return null;
+        }
+        try {
+            return json.readTree(keywordsJson);
+        } catch (JsonProcessingException e) {
+            return null;
+        }
+    }
+
+    List<RecommendationMapper.Match> rank(Snapshot catalog, JsonNode queryEmbedding, RecommendationKeywords.Query queryKeywords,
+                                          double minimumSimilarity, int maxCandidates) {
         double[] queryUnitVector = normalize(queryEmbedding);
         if (queryUnitVector == null) {
             throw new IllegalArgumentException("Invalid query embedding");
         }
         List<Score> ranked = catalog.vectors().stream()
-                .map(vector -> new Score(vector.bookId(), cosine(queryUnitVector, vector.unitVector())))
-                .filter(score -> score.similarity() >= minimumSimilarity)
-                .sorted(Comparator.comparingDouble(Score::similarity).reversed().thenComparingLong(Score::bookId))
+                .map(book -> score(book, queryUnitVector, queryKeywords, minimumSimilarity))
+                .filter(score -> score.similarity() >= minimumSimilarity || score.admittedByKeywords())
+                .sorted(Comparator.comparingDouble(Score::orderScore).reversed()
+                        .thenComparing(Comparator.comparingDouble(Score::similarity).reversed())
+                        .thenComparingLong(score -> score.book().bookId()))
                 .limit(maxCandidates).toList();
         List<RecommendationMapper.Match> matches = new ArrayList<>(ranked.size());
         for (int i = 0; i < ranked.size(); i++) {
             Score score = ranked.get(i);
-            matches.add(new RecommendationMapper.Match(score.bookId(), score.similarity(), i + 1));
+            String reason = score.keywords() == null ? "원고와 도서의 임베딩 유사도로 찾았습니다."
+                    : score.keywords().reason();
+            matches.add(new RecommendationMapper.Match(score.book().bookId(), score.similarity(), i + 1, reason));
         }
         return matches;
+    }
+
+    private static Score score(Vector book, double[] queryVector, RecommendationKeywords.Query query,
+                               double minimumSimilarity) {
+        double similarity = cosine(queryVector, book.unitVector());
+        if (query == null) {
+            return new Score(book, similarity, similarity, null, false);
+        }
+        RecommendationKeywords.Match keywords = RecommendationKeywords.match(query, book.keywords());
+        return new Score(book, similarity, similarity + keywords.bonus(), keywords,
+                similarity < minimumSimilarity && keywords.strong());
     }
 
     private static double[] normalize(JsonNode vector) {

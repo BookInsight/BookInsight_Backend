@@ -12,10 +12,11 @@ interface RecommendationMapper {
     record Job(String id, String inputPayload, int attemptCount) {
     }
 
-    record Match(long bookId, double similarity, int rank) {
+    record Match(long bookId, double similarity, int rank, String reason) {
     }
 
-    record VectorRow(long bookId, Integer publicationYear, String embeddingJson) {
+    record VectorRow(long bookId, Integer publicationYear, String embeddingJson, String title,
+                     String subject, String keywordsJson) {
     }
 
     Job lockNext(LocalDateTime now);

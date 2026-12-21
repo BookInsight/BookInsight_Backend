@@ -2,8 +2,6 @@ package com.bookinsight.analyses.recommendation;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.springframework.context.annotation.Profile;
-import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -12,8 +10,6 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 
-@Service
-@Profile("recommendation-worker")
 class RecommendationJobStore {
     private static final int MAX_ATTEMPTS = 2;
     private static final Duration LEASE = Duration.ofMinutes(2);

@@ -1,14 +1,24 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.bookinsight.analyses.intake.AnalysisJobMapper">
+    <select id="lockQueueAdmission" resultType="int">
+        SELECT id FROM analysis_queue_admission WHERE id = 1 FOR UPDATE
+    </select>
+
+    <select id="countPending" resultType="int">
+        SELECT COUNT(*) FROM analysis_job
+        WHERE status IN ('queued', 'running') AND expires_at &gt; #{now}
+    </select>
+
     <insert id="insertQueued">
         INSERT INTO analysis_job (id, access_token_digest, input_payload, status, created_at, expires_at)
         VALUES (#{id}, #{tokenDigest}, #{payload}, 'queued', #{now}, #{expiresAt})
     </insert>
 
     <select id="findActive" resultType="com.bookinsight.analyses.intake.AnalysisJobMapper$Status">
-        SELECT status, expires_at, access_token_digest, candidate_search_json, error_json
+        SELECT status, expires_at, access_token_digest, candidate_search_json, error_json, market_report_json
         FROM analysis_job WHERE id = #{id} AND expires_at &gt; #{now}
+        <if test="lock">FOR UPDATE</if>
     </select>
 
     <select id="findCandidates" resultType="com.bookinsight.analyses.intake.AnalysisJobMapper$CandidateRow">
@@ -20,9 +30,17 @@
                 FROM book_source_record s
                 WHERE s.book_id = b.id AND s.source IN ('DATA4LIBRARY', 'DATA4LIBRARY_COVER')
                   AND JSON_TYPE(JSON_EXTRACT(s.fields_json, '$.coverUrl')) = 'STRING'
-                ORDER BY s.collected_at DESC, s.id DESC LIMIT 1) AS cover_url
+                ORDER BY s.collected_at DESC, s.id DESC LIMIT 1) AS cover_url,
+               CASE WHEN CHAR_LENGTH(b.description) > 250
+                    THEN CONCAT(RTRIM(LEFT(b.description, 250)), '…')
+                    ELSE b.description END AS description
         FROM analysis_book a JOIN book b ON b.id = a.book_id
         WHERE a.analysis_id = #{id} ORDER BY a.candidate_rank
+    </select>
+
+    <select id="findCandidateBookId" resultType="long">
+        SELECT b.id FROM analysis_book a JOIN book b ON b.id = a.book_id
+        WHERE a.analysis_id = #{id} AND b.isbn13 = #{isbn}
     </select>
 
     <delete id="deleteExpired">

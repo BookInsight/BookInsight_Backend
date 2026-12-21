@@ -9,7 +9,7 @@ import java.util.Map;
 import java.util.Set;
 
 final class AnalysisInput {
-    private static final List<String> REQUIRED = List.of("title", "category", "target", "purpose");
+    private static final List<String> BASIC_FIELDS = List.of("title", "category", "target", "purpose");
     private static final Set<String> PLAN_FIELDS = Set.of("summary", "toc", "difference");
     private static final Set<String> MANUSCRIPT_FIELDS = Set.of("manuscript_summary", "excerpts");
     private static final String EDGE_SPACES = "(?U)^[\\s\\uFEFF]+|[\\s\\uFEFF]+$";
@@ -26,21 +26,21 @@ final class AnalysisInput {
         }
         Map<String, String> errors = new LinkedHashMap<>();
         Map<String, Object> payload = new LinkedHashMap<>();
-        for (String field : REQUIRED) {
-            readText(request, field, 1, payload, errors);
-        }
         String mode = request.path("input_mode").asText();
+        for (String field : BASIC_FIELDS) {
+            readText(request, field, !"plan".equals(mode), payload, errors);
+        }
         Set<String> allowedFields = switch (mode) {
             case "plan" -> {
                 payload.put("input_mode", mode);
-                readText(request, "summary", 100, payload, errors);
-                readText(request, "toc", 0, payload, errors);
-                readText(request, "difference", 0, payload, errors);
+                readText(request, "summary", true, payload, errors);
+                readText(request, "toc", false, payload, errors);
+                readText(request, "difference", false, payload, errors);
                 yield PLAN_FIELDS;
             }
             case "manuscript" -> {
                 payload.put("input_mode", mode);
-                readText(request, "manuscript_summary", 1, payload, errors);
+                readText(request, "manuscript_summary", true, payload, errors);
                 readExcerpts(request.path("excerpts"), payload, errors);
                 yield MANUSCRIPT_FIELDS;
             }
@@ -50,7 +50,7 @@ final class AnalysisInput {
             }
         };
         request.fieldNames().forEachRemaining(field -> {
-            if (REQUIRED.contains(field) || "input_mode".equals(field) || allowedFields.contains(field)) {
+            if (BASIC_FIELDS.contains(field) || "input_mode".equals(field) || allowedFields.contains(field)) {
                 return;
             }
             if (PLAN_FIELDS.contains(field) || MANUSCRIPT_FIELDS.contains(field)) {
@@ -62,20 +62,23 @@ final class AnalysisInput {
         return new Validation(payload, errors);
     }
 
-    private static void readText(JsonNode request, String field, int minimum, Map<String, Object> payload,
+    private static void readText(JsonNode request, String field, boolean required, Map<String, Object> payload,
                                  Map<String, String> errors) {
         JsonNode node = request.get(field);
-        if (node == null && minimum == 0) {
+        if (node == null) {
+            if (required) {
+                errors.put(field, "필수 항목을 입력해주세요.");
+            }
             return;
         }
-        if (node == null || !node.isTextual()) {
+        if (!node.isTextual()) {
             errors.put(field, "문자열로 입력해주세요.");
             return;
         }
         String text = node.textValue().replaceAll(EDGE_SPACES, "");
-        if (text.codePointCount(0, text.length()) < minimum) {
-            errors.put(field, minimum == 1 ? "필수 항목을 입력해주세요." : "앞뒤 공백을 제외하고 100자 이상 입력해주세요.");
-        } else {
+        if (required && text.isEmpty()) {
+            errors.put(field, "필수 항목을 입력해주세요.");
+        } else if (!text.isEmpty()) {
             payload.put(field, text);
         }
     }

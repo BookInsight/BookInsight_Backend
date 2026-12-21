@@ -1,4 +1,8 @@
 spring:
+  config:
+    import:
+      - "optional:file:../.env[.properties]"
+      - "optional:file:./.env[.properties]"
   datasource:
     url: ${BOOKSCOPE_DB_URL:jdbc:mysql://localhost:3306/bookinsight?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true}
     username: ${BOOKSCOPE_DB_USER:bookinsight}
@@ -12,11 +16,21 @@ spring:
 bookscope:
   analyses:
     ttl: ${BOOKSCOPE_ANALYSIS_TTL:PT24H}
+    max-pending-jobs: ${BOOKSCOPE_ANALYSIS_MAX_PENDING_JOBS:100}
     cleanup-interval: ${BOOKSCOPE_ANALYSIS_CLEANUP_INTERVAL:PT1H}
   recommendation:
+    enabled: ${BOOKSCOPE_RECOMMENDATION_EMBEDDED_ENABLED:true}
     poll-interval: ${BOOKSCOPE_RECOMMENDATION_POLL_INTERVAL:PT2S}
     minimum-similarity: ${BOOKSCOPE_RECOMMENDATION_MIN_SIMILARITY:0.30}
     max-candidates: ${BOOKSCOPE_RECOMMENDATION_MAX_CANDIDATES:12}
+  catalog:
+    maintenance:
+      enabled: ${BOOKSCOPE_CATALOG_MAINTENANCE_ENABLED:false}
+      cron: "${BOOKSCOPE_CATALOG_MAINTENANCE_CRON:0 15 2 * * *}"
+      loan-limit: ${BOOKSCOPE_CATALOG_LOAN_REFRESH_LIMIT:20}
+      toc-limit: ${BOOKSCOPE_CATALOG_TOC_REFRESH_LIMIT:20}
+      auto-embed-enabled: ${BOOKSCOPE_CATALOG_AUTO_EMBED_ENABLED:false}
+      embed-limit: ${BOOKSCOPE_CATALOG_EMBED_REFRESH_LIMIT:20}
 
 mybatis:
   mapper-locations: classpath:mapper/*/*.xml
@@ -25,15 +39,31 @@ mybatis:
 spring:
   config:
     activate:
-      on-profile: "catalog-collect | catalog-import | catalog-enrich | catalog-price-import | catalog-embed | recommendation-worker"
+      on-profile: recommendation-worker
   main:
     web-application-type: none
+bookscope:
+  recommendation:
+    enabled: true
+
+---
+spring:
+  config:
+    activate:
+      on-profile: "catalog-collect | catalog-import | catalog-enrich | catalog-price-import | catalog-embed | catalog-maintenance"
+  main:
+    web-application-type: none
+bookscope:
+  recommendation:
+    enabled: false
 
 ---
 spring:
   config:
     activate:
       on-profile: catalog-collect
+  main:
+    lazy-initialization: true
   autoconfigure:
     exclude:
       - org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration

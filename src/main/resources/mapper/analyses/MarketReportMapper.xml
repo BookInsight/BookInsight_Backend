@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.bookinsight.analyses.intake.MarketReportMapper">
+    <update id="selectBooks">
+        UPDATE analysis_book a JOIN book b ON b.id = a.book_id
+        SET a.is_selected = TRUE
+        WHERE a.analysis_id = #{id} AND b.isbn13 IN
+        <foreach collection="isbns" item="isbn" open="(" separator="," close=")">#{isbn}</foreach>
+    </update>
+
+    <select id="selectedIsbns" resultType="string">
+        SELECT b.isbn13 FROM analysis_book a JOIN book b ON b.id = a.book_id
+        WHERE a.analysis_id = #{id} AND a.is_selected = TRUE ORDER BY a.candidate_rank
+    </select>
+
+    <select id="selectedBooks" resultType="com.bookinsight.analyses.intake.MarketReportMapper$Book">
+        SELECT b.id, b.isbn13, b.title, b.publisher, b.subject, b.publication_year,
+               b.description, b.toc_text, a.candidate_rank
+        FROM analysis_book a JOIN book b ON b.id = a.book_id
+        WHERE a.analysis_id = #{id} AND a.is_selected = TRUE
+        ORDER BY a.candidate_rank
+    </select>
+
+    <select id="selectedSourceTexts" resultType="com.bookinsight.analyses.intake.MarketReportMapper$SourceText">
+        SELECT s.book_id, s.source, s.collected_at,
+               CASE WHEN JSON_TYPE(JSON_EXTRACT(s.fields_json, '$.description')) = 'STRING'
+                    THEN JSON_UNQUOTE(JSON_EXTRACT(s.fields_json, '$.description')) END AS description,
+               CASE WHEN s.source = 'NLK_ISBN' AND JSON_TYPE(JSON_EXTRACT(s.fields_json, '$.tableOfContents')) = 'STRING'
+                    THEN JSON_UNQUOTE(JSON_EXTRACT(s.fields_json, '$.tableOfContents')) END AS toc_text
+        FROM analysis_book a JOIN book_source_record s ON s.book_id = a.book_id
+        WHERE a.analysis_id = #{id} AND a.is_selected = TRUE
+          AND s.source IN ('DATA4LIBRARY', 'KAKAO_BOOK', 'NLK_ISBN')
+        ORDER BY s.collected_at DESC, s.id DESC
+    </select>
+
+    <select id="missingLoanData" resultType="string">
+        SELECT b.isbn13 FROM analysis_book a JOIN book b ON b.id = a.book_id
+        WHERE a.analysis_id = #{id} AND a.is_selected = TRUE
+          AND (b.description IS NULL OR TRIM(b.description) = '' OR
+            (SELECT COUNT(*) FROM monthly_loan_stat l WHERE l.book_id = b.id AND l.source = 'DATA4LIBRARY'
+               AND l.loan_month &gt;= #{from} AND l.loan_month &lt; #{before}) &lt; 12)
+        ORDER BY a.candidate_rank
+    </select>
+
+    <update id="queueReport">
+        UPDATE analysis_job SET status = 'analysis_queued', attempt_count = 0, lease_until = NULL,
+                                finished_at = NULL, error_json = NULL
+        WHERE id = #{id} AND status = 'awaiting_selection'
+    </update>
+
+    <select id="lockNext" resultType="com.bookinsight.analyses.intake.MarketReportMapper$Job">
+        SELECT id, input_payload, attempt_count FROM analysis_job
+        WHERE expires_at &gt; #{now}
+          AND (status = 'analysis_queued' OR (status = 'analyzing' AND lease_until &lt;= #{now}))
+        ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
+    </select>
+
+    <update id="start">
+        UPDATE analysis_job SET status = 'analyzing', attempt_count = attempt_count + 1, lease_until = #{lease}
+        WHERE id = #{id}
+    </update>
+
+    <update id="renew">
+        UPDATE analysis_job SET lease_until = #{lease}
+        WHERE id = #{id} AND status = 'analyzing' AND attempt_count = #{attempt}
+          AND lease_until &gt; #{now} AND expires_at &gt; #{now}
+    </update>
+
+    <select id="lockRunning" resultType="string">
+        SELECT id FROM analysis_job WHERE id = #{id} AND status = 'analyzing' AND attempt_count = #{attempt}
+          AND lease_until &gt; #{now} AND expires_at &gt; #{now} FOR UPDATE
+    </select>
+
+    <select id="selectedLoans" resultType="com.bookinsight.analyses.intake.MarketReportMapper$Loan">
+        SELECT l.book_id, l.loan_month, l.loan_count
+        FROM analysis_book a JOIN monthly_loan_stat l ON l.book_id = a.book_id
+        WHERE a.analysis_id = #{id} AND a.is_selected = TRUE
+          AND l.source = 'DATA4LIBRARY' AND l.loan_month BETWEEN #{from} AND #{to}
+        ORDER BY l.loan_month, l.book_id
+    </select>
+
+    <select id="commonTopics" resultType="string">
+        SELECT t.topic FROM analysis_book a JOIN book_market_topic t ON t.book_id = a.book_id
+        WHERE a.analysis_id = #{id} AND a.is_selected = TRUE
+        GROUP BY t.topic
+        HAVING COUNT(*) = (SELECT COUNT(*) FROM analysis_book WHERE analysis_id = #{id} AND is_selected = TRUE)
+        ORDER BY t.topic
+    </select>
+
+    <select id="referenceLoanTotals" resultType="long">
+        SELECT SUM(l.loan_count) AS loan_total
+        FROM monthly_loan_stat l JOIN book b ON b.id = l.book_id
+        WHERE l.source = 'DATA4LIBRARY' AND l.loan_month BETWEEN #{from} AND #{to}
+          AND NOT EXISTS (
+              SELECT 1 FROM analysis_book a
+              WHERE a.analysis_id = #{id} AND a.is_selected = TRUE AND a.book_id = b.id
+          )
+          AND EXISTS (
+              SELECT 1 FROM analysis_book a JOIN book s ON s.id = a.book_id
+              WHERE a.analysis_id = #{id} AND a.is_selected = TRUE
+                AND b.publication_year BETWEEN s.publication_year - 1 AND s.publication_year + 1
+          )
+          AND EXISTS (
+              SELECT 1 FROM book_market_topic t WHERE t.book_id = b.id AND t.topic IN
+              <foreach collection="topics" item="topic" open="(" separator="," close=")">#{topic}</foreach>
+          )
+        GROUP BY l.book_id
+        HAVING COUNT(*) = 12
+    </select>
+
+    <select id="selectedPrices" resultType="com.bookinsight.analyses.intake.MarketReportMapper$Price">
+        SELECT book_id, amount, source, observed_at
+        FROM (
+            SELECT p.book_id, p.amount, p.source, p.observed_at,
+                   ROW_NUMBER() OVER (PARTITION BY p.book_id ORDER BY p.observed_at DESC, p.id DESC) AS price_rank
+            FROM analysis_book a JOIN book_price p ON p.book_id = a.book_id
+            WHERE a.analysis_id = #{id} AND a.is_selected = TRUE AND p.currency = 'KRW'
+        ) latest
+        WHERE price_rank = 1
+        ORDER BY amount, book_id
+    </select>
+
+    <update id="markCompetitor">
+        UPDATE analysis_book SET is_competitor = TRUE, selection_reason = #{reason}
+        WHERE analysis_id = #{id} AND book_id = #{bookId} AND is_selected = TRUE
+    </update>
+
+    <update id="saveReport">
+        UPDATE analysis_job SET status = 'completed', market_report_json = #{report}, finished_at = #{now}, lease_until = NULL
+        WHERE id = #{id} AND status = 'analyzing'
+    </update>
+
+    <update id="failReport">
+        UPDATE analysis_job SET status = 'failed', error_json = #{error}, finished_at = #{now}, lease_until = NULL
+        WHERE id = #{id} AND status = 'analyzing'
+    </update>
+</mapper>
