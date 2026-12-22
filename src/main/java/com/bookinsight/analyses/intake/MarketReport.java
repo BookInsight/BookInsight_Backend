@@ -162,7 +162,9 @@ record MarketReport(List<String> selectedIsbns, Scope scope, Demand demand, List
         LocalDate firstMonth = lastMonth == null ? null : lastMonth.minusMonths(LOAN_MONTHS - 1);
         Map<LocalDate, LongSummaryStatistics> byMonth = new HashMap<>();
         for (var loan : loans) {
-            byMonth.computeIfAbsent(loan.loanMonth(), key -> new LongSummaryStatistics()).accept(loan.loanCount());
+            if (complete.containsKey(loan.bookId())) {
+                byMonth.computeIfAbsent(loan.loanMonth(), key -> new LongSummaryStatistics()).accept(loan.loanCount());
+            }
         }
         List<Month> trend = new ArrayList<>();
         if (firstMonth != null) {

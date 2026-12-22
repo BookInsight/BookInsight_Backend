@@ -20,6 +20,18 @@ class MarketReportEvidenceTest {
     private final ObjectMapper json = new ObjectMapper();
 
     @Test
+    void keepsKoreanWordsWholeAtBothExcerptBoundaries() {
+        String before = "수업 준비부터 평가, 학급 운영, 생활기록부 ";
+        String match = "작성";
+        String after = " " + "가".repeat(109) + " 업무까지";
+        String text = "책소개입니다. " + before + match + after + " 다룹니다.";
+        int start = text.indexOf(match);
+
+        assertEquals("…" + before + match + after + "…",
+                MarketBookEvidence.excerpt(text, start, start + match.length()));
+    }
+
+    @Test
     void findsProposalTopicsInAnAdditionalSourcedDescription() {
         String introduction = "SQL로 주문 데이터를 처리하는 예제를 다룹니다.";
         var source = new MarketReportMapper.SourceText(1, "KAKAO_BOOK", COLLECTED, introduction, null);
