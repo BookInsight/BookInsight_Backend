@@ -1,5 +1,6 @@
 package com.bookinsight.analyses.intake;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
@@ -50,7 +51,13 @@ record MarketReport(List<String> selectedIsbns, Scope scope, Demand demand, List
     record Competitor(String isbn13, String title, String publisher, Integer publicationYear, String subject,
                       String selectionReason, Evidence evidence, String differenceStatus,
                       Evidence targetEvidence, Evidence purposeEvidence,
-                      @JsonProperty("loans_12m") Long loans12m, BigDecimal listPrice, TopicEvidence topicEvidence) {
+                      @JsonProperty("loans_12m") Long loans12m, BigDecimal listPrice, TopicEvidence topicEvidence,
+                      @JsonInclude(JsonInclude.Include.NON_NULL) ComparisonExplanation comparisonExplanation) {
+        Competitor withComparisonExplanation(ComparisonExplanation explanation) {
+            return new Competitor(isbn13, title, publisher, publicationYear, subject, selectionReason, evidence,
+                    differenceStatus, targetEvidence, purposeEvidence, loans12m, listPrice, topicEvidence, explanation);
+        }
+
         int confirmedCriteria() {
             return (targetEvidence == null ? 0 : 1) + (purposeEvidence == null ? 0 : 1);
         }
@@ -68,6 +75,9 @@ record MarketReport(List<String> selectedIsbns, Scope scope, Demand demand, List
 
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
     record Evidence(String field, String quote, String source, LocalDateTime observedAt) {
+    }
+
+    record ComparisonExplanation(String summary, Evidence evidence) {
     }
 
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
@@ -135,8 +145,8 @@ record MarketReport(List<String> selectedIsbns, Scope scope, Demand demand, List
         return competitors.stream().filter(book -> book.evidence() != null).count();
     }
 
-    MarketReport withSuggestion(Suggestion improved) {
-        return new MarketReport(selectedIsbns, scope, demand, competitors, improved, prices, dataNotes);
+    MarketReport withModelAnalysis(Suggestion improved, List<Competitor> explained) {
+        return new MarketReport(selectedIsbns, scope, demand, explained, improved, prices, dataNotes);
     }
 
     static Map<Long, Long> completeTotals(List<MarketReportMapper.Loan> loans) {
@@ -162,7 +172,9 @@ record MarketReport(List<String> selectedIsbns, Scope scope, Demand demand, List
         LocalDate firstMonth = lastMonth == null ? null : lastMonth.minusMonths(LOAN_MONTHS - 1);
         Map<LocalDate, LongSummaryStatistics> byMonth = new HashMap<>();
         for (var loan : loans) {
-            byMonth.computeIfAbsent(loan.loanMonth(), key -> new LongSummaryStatistics()).accept(loan.loanCount());
+            if (complete.containsKey(loan.bookId())) {
+                byMonth.computeIfAbsent(loan.loanMonth(), key -> new LongSummaryStatistics()).accept(loan.loanCount());
+            }
         }
         List<Month> trend = new ArrayList<>();
         if (firstMonth != null) {
@@ -214,7 +226,7 @@ record MarketReport(List<String> selectedIsbns, Scope scope, Demand demand, List
                 : evidence == null ? "unavailable" : "phrase_not_found";
         String reason = selectionReason(targetEvidence, purposeEvidence, differenceEvidence, topic);
         return new Competitor(book.isbn13(), book.title(), book.publisher(), book.publicationYear(), book.subject(),
-                reason, evidence, status, targetEvidence, purposeEvidence, loans, price == null ? null : price.amount(), topic);
+                reason, evidence, status, targetEvidence, purposeEvidence, loans, price == null ? null : price.amount(), topic, null);
     }
 
     private static String selectionReason(Evidence target, Evidence purpose, Evidence difference, TopicEvidence topic) {
