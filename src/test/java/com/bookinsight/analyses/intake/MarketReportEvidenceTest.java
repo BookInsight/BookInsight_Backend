@@ -20,6 +20,18 @@ class MarketReportEvidenceTest {
     private final ObjectMapper json = new ObjectMapper();
 
     @Test
+    void keepsKoreanWordsWholeAtBothExcerptBoundaries() {
+        String before = "수업 준비부터 평가, 학급 운영, 생활기록부 ";
+        String match = "작성";
+        String after = " " + "가".repeat(109) + " 업무까지";
+        String text = "책소개입니다. " + before + match + after + " 다룹니다.";
+        int start = text.indexOf(match);
+
+        assertEquals("…" + before + match + after + "…",
+                MarketBookEvidence.excerpt(text, start, start + match.length()));
+    }
+
+    @Test
     void findsProposalTopicsInAnAdditionalSourcedDescription() {
         String introduction = "SQL로 주문 데이터를 처리하는 예제를 다룹니다.";
         var source = new MarketReportMapper.SourceText(1, "KAKAO_BOOK", COLLECTED, introduction, null);
@@ -117,6 +129,35 @@ class MarketReportEvidenceTest {
         var legacy = build(proposal, List.of(book(1, "쇼핑몰 주문 테이블로 결과물을 작성합니다.")), List.of());
         model.put("evidence_quote", legacy.competitors().getFirst().evidence().quote());
         assertSame(legacy.suggestion(), MarketLanguageModel.validated(model, legacy));
+    }
+
+    @Test
+    void comparisonSummariesRequireSourcedQuotesFromTheirOwnBook() {
+        var report = build(proposal("SQL 주문 데이터"), List.of(book(1, null), book(2, null), book(3, "출처 없는 소개")),
+                List.of(new MarketReportMapper.SourceText(1, "NLK_ISBN", COLLECTED, null, "2장 SQL 주문 데이터 집계"),
+                        new MarketReportMapper.SourceText(2, "KAKAO_BOOK", COLLECTED, "문서 작성 실습을 소개합니다.", null)));
+        var first = report.competitors().stream().filter(book -> book.isbn13().equals(ISBN)).findFirst().orElseThrow();
+        var second = report.competitors().stream().filter(book -> book.isbn13().equals("2")).findFirst().orElseThrow();
+        var third = report.competitors().stream().filter(book -> book.isbn13().equals("3")).findFirst().orElseThrow();
+        var response = json.createObjectNode();
+        var comparisons = response.putArray("comparisons");
+        comparisons.addObject().put("isbn13", ISBN).put("summary", "주문 데이터 집계를 다룹니다.")
+                .put("evidence_quote", first.evidence().quote());
+        comparisons.addObject().put("isbn13", "2").put("summary", "다른 도서의 발췌입니다.")
+                .put("evidence_quote", first.evidence().quote());
+        comparisons.addObject().put("isbn13", "3").put("summary", "출처 없는 발췌입니다.")
+                .put("evidence_quote", third.evidence().quote());
+        comparisons.addObject().put("isbn13", "unknown").put("summary", "선택 목록 밖의 도서입니다.")
+                .put("evidence_quote", second.evidence().quote());
+
+        var enriched = MarketLanguageModel.validatedReport(response, report);
+        var explanation = enriched.competitors().stream().filter(book -> book.isbn13().equals(ISBN))
+                .findFirst().orElseThrow().comparisonExplanation();
+        assertEquals("주문 데이터 집계를 다룹니다.", explanation.summary());
+        assertEquals(first.evidence(), explanation.evidence());
+        assertEquals(1, enriched.competitors().stream().filter(book -> book.comparisonExplanation() != null).count());
+        assertSame(report.suggestion(), enriched.suggestion());
+        assertEquals(report.competitors(), MarketLanguageModel.validatedReport(json.createObjectNode(), report).competitors());
     }
 
     private ObjectNode proposal(String summary) {

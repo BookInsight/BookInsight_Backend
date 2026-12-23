@@ -78,7 +78,7 @@ class MarketReportWorker {
             var proposal = json.readTree(claim.inputPayload());
             MarketReport report = jobs.build(claim, proposal, List.copyOf(notes));
             try {
-                report = report.withSuggestion(model.suggest(proposal, report));
+                report = model.enrich(proposal, report);
             } catch (IOException e) {
                 LOG.info("Market LLM response unavailable for {}", claim.id());
             }

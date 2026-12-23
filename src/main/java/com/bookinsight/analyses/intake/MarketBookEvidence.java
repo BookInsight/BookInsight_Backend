@@ -146,6 +146,15 @@ final class MarketBookEvidence {
     static String excerpt(String text, int start, int end) {
         int excerptStart = text.offsetByCodePoints(start, -Math.min(24, text.codePointCount(0, start)));
         int excerptEnd = offset(text, end, 112);
+        var words = WORD.matcher(text);
+        while (words.find() && words.start() < excerptEnd) {
+            if (words.start() < excerptStart && excerptStart < words.end()) {
+                excerptStart = words.start();
+            }
+            if (excerptEnd < words.end()) {
+                excerptEnd = words.end();
+            }
+        }
         return (excerptStart > 0 ? "…" : "") + text.substring(excerptStart, excerptEnd).strip()
                 + (excerptEnd < text.length() ? "…" : "");
     }

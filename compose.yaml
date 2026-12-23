@@ -1,0 +1,29 @@
+services:
+  mysql:
+    image: mysql:8.4
+    ports:
+      - "127.0.0.1:3307:3306"
+    environment:
+      MYSQL_DATABASE: bookinsight_preview
+      MYSQL_USER: ${SNOWBOOK_MYSQL_USER:-bookinsight}
+      MYSQL_PASSWORD: ${SNOWBOOK_MYSQL_PASSWORD:?Set SNOWBOOK_MYSQL_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${SNOWBOOK_MYSQL_ROOT_PASSWORD:?Set SNOWBOOK_MYSQL_ROOT_PASSWORD in .env}
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - type: bind
+        source: ./catalog-enriched.sql
+        target: /docker-entrypoint-initdb.d/10-catalog.sql
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - MYSQL_PWD="$$MYSQL_PASSWORD" mysql --host=127.0.0.1 --user="$$MYSQL_USER" --database="$$MYSQL_DATABASE" --execute="SELECT 1 FROM book_embedding LIMIT 1"
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 30s
+
+volumes:
+  mysql-data:

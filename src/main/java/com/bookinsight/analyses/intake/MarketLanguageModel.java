@@ -13,7 +13,9 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Optional;
 import java.util.Map;
 import java.util.regex.Pattern;
 
@@ -29,9 +31,14 @@ class MarketLanguageModel {
             제시된 도서 발췌에서 확인할 수 있는 한 가지 기획 수정만 제안한다.
             도서에서 확인되지 않은 내용이나 수치, 판매·대출 예측을 만들지 않는다.
             발췌에서 확인한 표현의 범위 안에서만 비교한다. 자료에 나타나지 않은 주제가 책에 없다고 단정하지 않는다.
-            확인 근거가 없으면 evidence_isbn을 빈 문자열로 둔다.
+            각 도서에 대해서는 한국어 한 문장으로 기획안과 그 도서가 어떤 주제, 독자 또는 실습 측면에서 비교할 만한지 설명한다.
+            도서별 설명은 해당 도서의 발췌와 기획안에 근거해야 한다. 연결점이 확인되지 않는 도서는 comparisons에서 생략한다.
+            comparisons에는 도서당 항목 하나만 포함한다. 모든 evidence_quote는 해당 도서의 excerpt를 그대로 복사한다.
+            수정 제안의 확인 근거가 없으면 evidence_isbn을 빈 문자열로 둔다.
             JSON 객체 { "action": "구체적 수정 제안 한 문장", "rationale": "근거 설명 한 문장",
-            "evidence_isbn": "제시된 도서 중 근거 ISBN13", "evidence_quote": "그 도서의 excerpt를 그대로 복사" }만 반환한다.
+            "evidence_isbn": "수정 제안의 근거 도서 ISBN13", "evidence_quote": "해당 도서의 원문",
+            "comparisons": [{ "isbn13": "비교 도서 ISBN13", "summary": "비교할 만한 이유 한 문장",
+            "evidence_quote": "해당 도서의 원문" }] }만 반환한다.
             """;
 
     private final ObjectMapper json;
@@ -46,10 +53,10 @@ class MarketLanguageModel {
         this.model = model.strip();
     }
 
-    MarketReport.Suggestion suggest(JsonNode proposal, MarketReport report) throws IOException, InterruptedException {
+    MarketReport enrich(JsonNode proposal, MarketReport report) throws IOException, InterruptedException {
         var books = report.competitors().stream().filter(book -> !sourcedPassages(book).isEmpty()).toList();
         if (key.isBlank() || model.isBlank() || books.isEmpty()) {
-            return report.suggestion();
+            return report;
         }
         String input = json.writeValueAsString(Map.of(
                 "summary", clipped(proposal.path("summary").asText(proposal.path("manuscript_summary").asText("")), 900),
@@ -73,7 +80,7 @@ class MarketLanguageModel {
         JsonNode envelope = json.readTree(reply.body());
         String content = envelope == null ? "" : luna ? responseText(envelope)
                 : envelope.path("choices").path(0).path("message").path("content").asText("");
-        return validated(readSuggestion(content), report);
+        return validatedReport(readResponse(content), report);
     }
 
     Map<String, ?> requestPayload(String input) {
@@ -105,7 +112,7 @@ class MarketLanguageModel {
         return new IOException(description);
     }
 
-    private JsonNode readSuggestion(String content) throws JsonProcessingException {
+    private JsonNode readResponse(String content) throws JsonProcessingException {
         String text = content.strip();
         if (text.isEmpty()) {
             return null;
@@ -135,6 +142,35 @@ class MarketLanguageModel {
         return text.toString();
     }
 
+    static MarketReport validatedReport(JsonNode result, MarketReport report) {
+        if (result == null || !result.isObject()) {
+            return report;
+        }
+        Map<String, MarketReport.Competitor> books = new HashMap<>();
+        report.competitors().forEach(book -> books.put(book.isbn13(), book));
+        Map<String, MarketReport.ComparisonExplanation> explanations = new HashMap<>();
+        JsonNode comparisons = result.path("comparisons");
+        for (JsonNode comparison : comparisons.isArray() ? comparisons : List.<JsonNode>of()) {
+            String isbn = comparison.path("isbn13").asText("");
+            JsonNode summaryNode = comparison.path("summary");
+            JsonNode quoteNode = comparison.path("evidence_quote");
+            var book = books.get(isbn);
+            if (!comparison.path("isbn13").isTextual() || book == null || !summaryNode.isTextual()
+                    || !quoteNode.isTextual()) {
+                continue;
+            }
+            String summary = summaryNode.asText().strip();
+            if (summary.isEmpty() || summary.length() > 200) {
+                continue;
+            }
+            findCitation(book, quoteNode.asText()).ifPresent(evidence -> explanations.putIfAbsent(isbn,
+                    new MarketReport.ComparisonExplanation(summary, evidence)));
+        }
+        var explainedBooks = report.competitors().stream().map(book -> explanations.containsKey(book.isbn13())
+                ? book.withComparisonExplanation(explanations.get(book.isbn13())) : book).toList();
+        return report.withModelAnalysis(validated(result, report), explainedBooks);
+    }
+
     static MarketReport.Suggestion validated(JsonNode result, MarketReport report) {
         if (result == null || !result.isObject()) {
             return report.suggestion();
@@ -147,14 +183,17 @@ class MarketLanguageModel {
         String rationale = result.path("rationale").asText("").strip();
         String isbn = result.path("evidence_isbn").asText("");
         String quote = result.path("evidence_quote").asText("");
-        var evidence = report.competitors().stream().filter(book -> book.isbn13().equals(isbn))
-                .flatMap(book -> sourcedPassages(book).stream()).filter(passage -> passage.quote().equals(quote))
-                .findFirst();
+        var evidence = report.competitors().stream().filter(book -> book.isbn13().equals(isbn)).findFirst()
+                .flatMap(book -> findCitation(book, quote));
         if (action.isEmpty() || action.length() > 240 || rationale.isEmpty() || rationale.length() > 360 || evidence.isEmpty()) {
             return report.suggestion();
         }
         return new MarketReport.Suggestion(action, rationale, report.suggestion().proposalExcerpt(), isbn,
                 evidence.get(), "llm");
+    }
+
+    private static Optional<MarketReport.Evidence> findCitation(MarketReport.Competitor book, String quote) {
+        return sourcedPassages(book).stream().filter(passage -> passage.quote().equals(quote)).findFirst();
     }
 
     private static List<MarketReport.Evidence> sourcedPassages(MarketReport.Competitor book) {
